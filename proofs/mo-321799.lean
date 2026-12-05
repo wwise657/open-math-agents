@@ -1,297 +1,204 @@
 import OMAStatements.S_mo_321799
-import Mathlib.Tactic.ByContra
 
-open Function OMA.S_mo_321799
+namespace OMA.P321799
+
+open Function Finset OMA.S_mo_321799
 
 universe u v
 
-namespace OMA.S_mo_321799
+private lemma itS {A : Type u} [DecidableEq A] (f : A → A) (c : A) :
+    ∀ k, ((update f c c)^[k]) c = c
+  | 0 => rfl
+  | k + 1 => by rw [iterate_succ_apply', itS f c k, update_self]
 
-private theorem iterate_update_eq {A : Type u} [DecidableEq A]
-    (f : A → A) (x z : A) (n : ℕ) (h : ∀ k < n, (f^[k]) z ≠ x) :
-    ((update f x x)^[n]) z = (f^[n]) z := by
-  induction n with
-  | zero => rfl
-  | succ n ih =>
-      rw [iterate_succ_apply', iterate_succ_apply', ih (fun k hk => h k (by omega))]
-      exact update_of_ne (h n (by omega)) x f
+private lemma itN {A : Type u} [DecidableEq A] (f : A → A) (c x : A) :
+    ∀ k, (∀ m < k, (f^[m]) x ≠ c) → ((update f c c)^[k]) x = (f^[k]) x
+  | 0, _ => rfl
+  | k + 1, h => by
+    rw [iterate_succ_apply', iterate_succ_apply',
+      itN f c x k (fun m hm => h m (Nat.lt_succ_of_lt hm)), update_of_ne (h k (Nat.lt_succ_self k))]
 
-private theorem iterate_update_self {A : Type u} [DecidableEq A]
-    (f : A → A) (x : A) (n : ℕ) : ((update f x x)^[n]) x = x := by
-  induction n with
-  | zero => rfl
-  | succ n ih => rw [iterate_succ_apply', ih, update_self]
+private lemma itG {A : Type u} (f : A → A) (d a : ℕ) (x : A)
+    (h : (f^[a + d]) x = (f^[a]) x) (k : ℕ) (hk : a ≤ k) : (f^[k + d]) x = (f^[k]) x := by
+  rw [show k + d = (k - a) + (a + d) by omega, iterate_add_apply, h, ← iterate_add_apply,
+    show k - a + a = k by omega]
 
-private theorem unary_convergence (A : Type u) [Fintype A] [DecidableEq A]
-    (I : Type v) [Fintype I] (d : ℕ) (depth weight : I → ℕ)
-    (hw : ∀ i, 0 < weight i) (f : A → A)
-    (hmin : ∀ x y, unaryScore d depth weight f ≤ unaryScore d depth weight (update f x y)) :
-    ∀ i x, (f^[depth i + d]) x = (f^[depth i]) x := by
-  let good (i : I) (x : A) : Prop := (f^[depth i + d]) x = (f^[depth i]) x
-  have good_forward (i : I) {x : A} (hx : good i x) (k : ℕ) : good i ((f^[k]) x) := by
-    unfold good at hx ⊢
-    calc
-      (f^[depth i + d]) ((f^[k]) x) = (f^[k]) ((f^[depth i + d]) x) := by
-        rw [← iterate_add_apply, ← iterate_add_apply, Nat.add_comm (depth i + d) k]
-      _ = (f^[k]) ((f^[depth i]) x) := by rw [hx]
-      _ = (f^[depth i]) ((f^[k]) x) := by
-        rw [← iterate_add_apply, ← iterate_add_apply, Nat.add_comm k (depth i)]
-  have no_repair (x : A) (i₀ : I) (hx : ¬ good i₀ x)
-      (hkeep : ∀ i z, good i z →
-        ((update f x x)^[depth i + d]) z = ((update f x x)^[depth i]) z) : False := by
-    let g := update f x x
-    have hsub (i : I) :
-        (Finset.univ.filter fun z => (g^[depth i + d]) z ≠ (g^[depth i]) z) ⊆
-          (Finset.univ.filter fun z => (f^[depth i + d]) z ≠ (f^[depth i]) z) := by
-      intro z hz
-      simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hz ⊢
-      exact fun h => hz (hkeep i z h)
-    have hlt : failures (g^[depth i₀ + d]) (g^[depth i₀]) <
-        failures (f^[depth i₀ + d]) (f^[depth i₀]) := by
-      apply Finset.card_lt_card
-      refine Finset.ssubset_iff_subset_ne.mpr ⟨hsub i₀, ?_⟩
-      intro h
-      have hbad : x ∈ Finset.univ.filter
-          (fun z => (f^[depth i₀ + d]) z ≠ (f^[depth i₀]) z) :=
-        Finset.mem_filter.mpr ⟨Finset.mem_univ _, hx⟩
-      rw [← h] at hbad
-      have hnew := (Finset.mem_filter.mp hbad).2
-      exact hnew ((iterate_update_self f x _).trans (iterate_update_self f x _).symm)
-    have hdecrease : unaryScore d depth weight g < unaryScore d depth weight f := by
-      unfold unaryScore
-      refine Finset.sum_lt_sum (fun i _ => Nat.mul_le_mul_left _ (Finset.card_le_card (hsub i))) ?_
-      exact ⟨i₀, Finset.mem_univ _, Nat.mul_lt_mul_of_pos_left hlt (hw i₀)⟩
-    exact (not_lt_of_ge (hmin x x)) hdecrease
-  intro i₀ z₀
+private lemma pHit {A : Type u} (f : A → A) (d a b L : ℕ) (x c : A)
+    (hL : 0 < L) (hc : (f^[L]) c = c) (hax : (f^[a + d]) x = (f^[a]) x) (hbx : (f^[b]) x = c) :
+    (f^[d]) c = c := by
+  have hm : ∀ m, (f^[m * L]) c = c := fun m => by
+    induction m with | zero => simp | succ m ih => rw [Nat.succ_mul, Nat.add_comm, iterate_add_apply, ih, hc]
+  have hge : a ≤ b + a * L := by have := Nat.le_mul_of_pos_right a hL; omega
+  have hh : (f^[b + a * L]) x = c := by rw [Nat.add_comm, iterate_add_apply, hbx, hm a]
+  rw [← hh, ← iterate_add_apply, Nat.add_comm, itG f d a x hax _ hge]
+
+private lemma sLt {A : Type u} [Fintype A] [DecidableEq A] {I : Type v} [Fintype I]
+    (d : ℕ) (dp wt : I → ℕ) (hw : ∀ i, 0 < wt i) (f : A → A) (c : A) (i₀ : I)
+    (hv : (f^[dp i₀ + d]) c ≠ (f^[dp i₀]) c)
+    (hp : ∀ i x, (f^[dp i + d]) x = (f^[dp i]) x →
+      ((update f c c)^[dp i + d]) x = ((update f c c)^[dp i]) x) :
+    unaryScore d dp wt (update f c c) < unaryScore d dp wt f := by
+  have hs (i : I) : univ.filter (fun x => ((update f c c)^[dp i + d]) x ≠ ((update f c c)^[dp i]) x) ⊆
+      univ.filter (fun x => (f^[dp i + d]) x ≠ (f^[dp i]) x) := fun x hx => by
+    simp only [mem_filter, mem_univ, true_and] at hx ⊢; exact fun h => hx (hp i x h)
+  refine sum_lt_sum (fun i _ => Nat.mul_le_mul_left _ (card_le_card (hs i)))
+    ⟨i₀, mem_univ i₀, Nat.mul_lt_mul_of_pos_left (card_lt_card (Finset.ssubset_iff_subset_ne.2 ⟨hs i₀, fun e => ?_⟩)) (hw i₀)⟩
+  have hm : c ∈ univ.filter (fun x => (f^[dp i₀ + d]) x ≠ (f^[dp i₀]) x) := by simpa using hv
+  rw [← e] at hm; simp only [mem_filter, mem_univ, true_and] at hm; exact hm (by rw [itS, itS])
+
+private lemma uPart {A : Type u} [Fintype A] [DecidableEq A]
+    (I : Type v) [Fintype I] (d : ℕ) (dp wt : I → ℕ) (hw : ∀ i, 0 < wt i) (f : A → A)
+    (hm : ∀ x y, unaryScore d dp wt f ≤ unaryScore d dp wt (update f x y))
+    (i₀ : I) (x₀ : A) : (f^[dp i₀ + d]) x₀ = (f^[dp i₀]) x₀ := by
+  classical
+  have hcyc : ∀ c L, 0 < L → (f^[L]) c = c → (f^[d]) c = c := fun c L hL hc => by
+    by_contra hne
+    exact absurd (hm c c) (not_le_of_gt (sLt d dp wt hw f c i₀
+      (fun h => hne (pHit f d (dp i₀) 0 L c c hL hc h rfl))
+      (fun i x hx => by
+        have hno (m : ℕ) : (f^[m]) x ≠ c := fun h => hne (pHit f d (dp i) m L x c hL hc hx h)
+        rw [itN f c x _ (fun m _ => hno m), itN f c x _ (fun m _ => hno m), hx])))
+  have hex (x : A) : ∃ t, (f^[t + d]) x = (f^[t]) x := by
+    have ep : ∃ p L, 0 < L ∧ (f^[L]) ((f^[p]) x) = (f^[p]) x := by
+      by_contra hno
+      have hi : Injective (fun k : Fin (Fintype.card A + 1) => (f^[k.1]) x) := fun i j hij => by
+        by_contra hne; rcases lt_or_gt_of_ne (Fin.val_ne_of_ne hne) with h | h
+        · refine hno ⟨i.1, j.1 - i.1, by omega, ?_⟩
+          rw [← iterate_add_apply, show j.1 - i.1 + i.1 = j.1 by omega]; exact hij.symm
+        · refine hno ⟨j.1, i.1 - j.1, by omega, ?_⟩
+          rw [← iterate_add_apply, show i.1 - j.1 + j.1 = i.1 by omega]; exact hij
+      have hc := card_le_card (subset_univ (univ.image fun k : Fin (Fintype.card A + 1) => (f^[k.1]) x))
+      rw [card_image_of_injective _ hi, card_univ, card_univ, Fintype.card_fin] at hc; omega
+    obtain ⟨p, L, hL, hp⟩ := ep
+    exact ⟨p, by rw [Nat.add_comm, iterate_add_apply, hcyc _ L hL hp]⟩
+  let tl (x : A) := Nat.find (hex x)
   by_contra hbad
-  -- If a state violates every identity, fixing that state preserves every
-  -- successful assignment, since successes are forward invariant.
-  have hsome (x : A) : ∃ i, good i x := by
-    by_contra! hx
-    apply no_repair x i₀ (hx i₀)
-    intro i z hz
-    have hav (k : ℕ) : (f^[k]) z ≠ x := by
-      intro he
-      exact hx i (he ▸ good_forward i hz k)
-    rw [iterate_update_eq f x z _ (fun k _ => hav k),
-      iterate_update_eq f x z _ (fun k _ => hav k)]
-    exact hz
-  -- With a shared exponent difference, every orbit now enters the periodic
-  -- part within the same bound. A chain feeding a failing state has a source.
-  let B := ∑ i, depth i
-  have hperiodic (z : A) : (f^[d]) ((f^[B]) z) = (f^[B]) z := by
-    obtain ⟨i, hi⟩ := hsome z
-    have hle : depth i ≤ B := Finset.single_le_sum (fun _ _ => Nat.zero_le _) (Finset.mem_univ i)
-    have h := good_forward i hi (B - depth i)
-    unfold good at h
-    rw [← iterate_add_apply, ← iterate_add_apply, Nat.add_right_comm (depth i) d,
-      Nat.add_sub_of_le hle, Nat.add_comm B d, iterate_add_apply] at h
-    exact h
-  have hsource : ∃ x : A, (∀ y, f y ≠ x) ∧ ∃ k : ℕ, (f^[k]) x = z₀ := by
-    by_contra! h
-    have hpre (k : ℕ) : ∃ x : A, (f^[k]) x = z₀ := by
-      induction k with
-      | zero => exact ⟨z₀, rfl⟩
-      | succ k ih =>
-          obtain ⟨x, hx⟩ := ih
-          have hex : ∃ y, f y = x := by
-            by_contra! hNoPre
-            exact h x hNoPre k hx
-          obtain ⟨y, hy⟩ := hex
-          exact ⟨y, by rw [iterate_succ_apply, hy, hx]⟩
-    obtain ⟨x, hx⟩ := hpre B
-    have hfix : (f^[d]) z₀ = z₀ := hx ▸ hperiodic x
-    apply hbad
-    change good i₀ z₀
-    unfold good
-    rw [iterate_add_apply, hfix]
-  obtain ⟨x, hx, k, hk⟩ := hsource
-  have hbad_x : ¬ good i₀ x := fun h => hbad (hk ▸ good_forward i₀ h k)
-  apply no_repair x i₀ hbad_x
-  intro i z hz
-  by_cases he : z = x
-  · subst z
-    exact (iterate_update_self f x _).trans (iterate_update_self f x _).symm
-  · have hav (l : ℕ) : (f^[l]) z ≠ x := by
-      cases l with
-      | zero => exact he
-      | succ l => rw [iterate_succ_apply']; exact hx _
-    rw [iterate_update_eq f x z _ (fun l _ => hav l),
-      iterate_update_eq f x z _ (fun l _ => hav l)]
-    exact hz
+  have hx₀ : dp i₀ < tl x₀ := by
+    by_contra h; exact hbad (itG f d (tl x₀) x₀ (Nat.find_spec (hex x₀)) (dp i₀) (by omega))
+  have mx : ∀ s : Finset A, s.Nonempty → ∃ c ∈ s, ∀ y ∈ s, tl y ≤ tl c := fun s hs => by
+    induction s using Finset.induction_on with
+    | empty => exact absurd hs not_nonempty_empty
+    | @insert a t _ ih =>
+      rcases t.eq_empty_or_nonempty with rfl | ht
+      · exact ⟨a, mem_singleton_self a, fun y hy => by rw [mem_singleton.1 hy]⟩
+      · obtain ⟨c, hc, hmax⟩ := ih ht
+        rcases le_total (tl a) (tl c) with h | h
+        · exact ⟨c, mem_insert_of_mem hc, fun y hy => (mem_insert.1 hy).elim (fun e => e ▸ h) (hmax y)⟩
+        · exact ⟨a, mem_insert_self a t, fun y hy => (mem_insert.1 hy).elim (fun e => e ▸ le_rfl) (fun hy => (hmax y hy).trans h)⟩
+  obtain ⟨c, _, hcm⟩ := mx univ ⟨x₀, mem_univ x₀⟩
+  have htc : dp i₀ < tl c := lt_of_lt_of_le hx₀ (hcm x₀ (mem_univ x₀))
+  have hind (y : A) : f y ≠ c := fun hy => by
+    have hyle := hcm y (mem_univ y); have hs : (f^[tl y + d]) y = (f^[tl y]) y := Nat.find_spec (hex y)
+    rcases Nat.eq_zero_or_pos (tl y) with h0 | hpos
+    · rw [h0, Nat.zero_add] at hs
+      have : tl c ≤ 0 := Nat.find_min' (hex c) (by
+        simp only [Nat.zero_add, iterate_zero, id_eq]
+        rw [← hy, ← iterate_succ_apply f d y, iterate_succ_apply' f d y, hs]; rfl)
+      omega
+    · have : tl c ≤ tl y - 1 := Nat.find_min' (hex c) (by
+        rw [← hy, ← iterate_succ_apply f (tl y - 1 + d) y, ← iterate_succ_apply f (tl y - 1) y,
+          show (tl y - 1 + d).succ = tl y + d by omega, show (tl y - 1).succ = tl y by omega, hs])
+      omega
+  exact absurd (hm c c) (not_le_of_gt (sLt d dp wt hw f c i₀ (Nat.find_min (hex c) htc)
+    (fun i x hx => by
+      by_cases hxc : x = c
+      · subst hxc; rw [itS, itS]
+      · have hno (m : ℕ) : (f^[m]) x ≠ c := by
+          cases m with | zero => exact hxc | succ m => rw [iterate_succ_apply']; exact hind _
+        rw [itN f c x _ (fun m _ => hno m), itN f c x _ (fun m _ => hno m), hx])))
 
-private def semigroupTrap (t : Fin 3 × Fin 3) : Fin 3 :=
-  if t.1 = 0 then t.2 else if t.2 = 0 then t.1 else 0
+private def m3 : Fin 3 × Fin 3 → Fin 3
+  | (0, 2) | (1, 0) | (2, 0) | (2, 1) => 2 | _ => 0
 
-private theorem semigroup_counterexample :
-    ∃ m : Fin 3 × Fin 3 → Fin 3,
-      0 < assocScore m ∧ ∀ t y, assocScore m ≤ assocScore (update m t y) := by
-  exact ⟨semigroupTrap, by decide, by decide⟩
+private def mn (n : ℕ) (t : Fin n × Fin n) : Fin n := min t.1 t.2
 
-private theorem failures_le {A B : Type u} [Fintype A] [DecidableEq B]
-    {f g r : A → B} (h : ∀ x, f x ≠ r x → g x ≠ r x) :
-    failures f r ≤ failures g r := by
-  apply Finset.card_le_card
-  intro x hx
-  exact Finset.mem_filter.mpr ⟨Finset.mem_univ _, h x (Finset.mem_filter.mp hx).2⟩
+private lemma fLe {A : Type*} [Fintype A] {B : Type*} [DecidableEq B]
+    {f₁ g₁ f₂ g₂ : A → B} (h : ∀ x, f₁ x ≠ g₁ x → f₂ x ≠ g₂ x) :
+    failures f₁ g₁ ≤ failures f₂ g₂ :=
+  card_le_card fun x hx => by simp only [mem_filter, mem_univ, true_and] at hx ⊢; exact h x hx
 
-private theorem failures_le_add_one {A B : Type u} [Fintype A] [DecidableEq A]
-    [DecidableEq B] {f g r : A → B} (a : A)
-    (h : ∀ x, f x ≠ r x → x ≠ a → g x ≠ r x) :
-    failures f r ≤ failures g r + 1 := by
-  calc
-    failures f r ≤ (insert a (Finset.univ.filter fun x => g x ≠ r x)).card := by
-      apply Finset.card_le_card
-      intro x hx
-      by_cases he : x = a
-      · exact Finset.mem_insert.mpr (Or.inl he)
-      · exact Finset.mem_insert.mpr
-          (Or.inr (Finset.mem_filter.mpr ⟨Finset.mem_univ _, h x (Finset.mem_filter.mp hx).2 he⟩))
-    _ ≤ failures g r + 1 := Finset.card_insert_le _ _
+private lemma fLe1 {A : Type*} [Fintype A] [DecidableEq A] {B : Type*} [DecidableEq B]
+    {f₁ g₁ f₂ g₂ : A → B} (a : A) (h : ∀ x, x ≠ a → f₁ x ≠ g₁ x → f₂ x ≠ g₂ x) :
+    failures f₁ g₁ ≤ failures f₂ g₂ + 1 :=
+  (card_le_card fun x hx => by
+    simp only [mem_insert, mem_filter, mem_univ, true_and] at hx ⊢
+    exact (em (x = a)).imp_right fun hne => h x hne hx).trans (card_insert_le _ _)
 
-private theorem failures_pos {A B : Type u} [Fintype A] [DecidableEq B]
-    {f r : A → B} (x : A) (hx : f x ≠ r x) : 0 < failures f r :=
-  Finset.card_pos.mpr ⟨x, Finset.mem_filter.mpr ⟨Finset.mem_univ _, hx⟩⟩
-
-private theorem failures_zero {A B : Type u} [Fintype A] [DecidableEq B]
-    {f r : A → B} (h : ∀ x, f x = r x) : failures f r = 0 := by
-  simp [failures, h]
-
-private def chainMeet {n : ℕ} (t : Fin n × Fin n) : Fin n := min t.1 t.2
-
-private theorem latticeScore_swap {n : ℕ} (m j : Fin n × Fin n → Fin n) :
-    latticeScore m j = latticeScore j m := by
+private lemma lStrict (n : ℕ) (hn : 2 ≤ n) (t : Fin n × Fin n) (y : Fin n) (hy : y ≠ mn n t) :
+    latticeScore (mn n) (mn n) < latticeScore (update (mn n) t y) (mn n) := by
+  rcases t with ⟨a, b⟩
+  set m := mn n; set m' := update m (a, b) y
+  have hC0 : failures m (fun p => m p.swap) = 0 := by simp [failures, m, mn, min_comm]
+  have hI0 : failures (fun x => m (x, x)) id = 0 := by simp [failures, m, mn]
+  have hA0 : assocScore m = 0 := by simp [assocScore, failures, m, mn, min_assoc]
+  let f7 (g : Fin n × Fin n → Fin n) := failures (fun p => m (g p, p.1)) Prod.fst
+  let f8 (g : Fin n × Fin n → Fin n) := failures (fun p => g (m p, p.1)) Prod.fst
   unfold latticeScore
-  ac_rfl
+  simp only [Fintype.card_fin, hC0, hI0, hA0, Nat.mul_zero, Nat.zero_add, Nat.add_zero]
+  change n * f7 m + n * f8 m < n * failures m' (fun p => m' p.swap) +
+    n ^ 2 * failures (fun x => m' (x, x)) id + assocScore m' + n * f7 m' + n * f8 m'
+  by_cases hab : a = b
+  · subst hab
+    have hya : y ≠ a := by simpa [m, mn] using hy
+    have hI : 1 ≤ failures (fun x => m' (x, x)) id := card_pos.2 ⟨a, by simp [m', hya]⟩
+    have h7 : f7 m ≤ f7 m' := fLe fun p hp => by
+      have hne : p ≠ (a, a) := fun e => hp (by subst e; simp [m, mn])
+      simpa [m', update_of_ne hne] using hp
+    have h8 : f8 m ≤ f8 m' := fLe fun p hp => by
+      have hne : (m p, p.1) ≠ (a, a) := fun e => hp (by
+        rcases Prod.mk.inj e with ⟨h1, h2⟩; simp [h1, h2, m, mn])
+      simpa [m', update_of_ne hne] using hp
+    have := Nat.one_le_pow 2 n (by omega); have := Nat.le_mul_of_pos_right (n ^ 2) hI
+    have := Nat.mul_le_mul_left n h7; have := Nat.mul_le_mul_left n h8; omega
+  · have hC : 2 ≤ failures m' (fun p => m' p.swap) := by
+      have hba : (b, a) ≠ (a, b) := fun h => hab (congrArg Prod.fst h).symm
+      have hy' : y ≠ min a b := hy
+      have hc := card_le_card (show ({(a, b), (b, a)} : Finset (Fin n × Fin n)) ⊆
+          univ.filter (fun p => m' p ≠ m' p.swap) from fun p hp => by
+        simp only [mem_insert, mem_singleton] at hp; simp only [mem_filter, mem_univ, true_and]
+        rcases hp with rfl | rfl
+        · simpa [m', update_self, update_of_ne hba, m, mn, min_comm] using hy'
+        · simpa [m', update_self, update_of_ne hba, m, mn, min_comm] using hy'.symm)
+      rwa [card_pair hba.symm] at hc
+    have h78 : f7 m + f8 m ≤ f7 m' + f8 m' + 1 := by
+      by_cases hlt : a < b
+      · have h7 : f7 m ≤ f7 m' := fLe fun p hp => by
+          have hne : p ≠ (a, b) := fun e => hp (by subst e; simp [m, mn, min_eq_left (le_of_lt hlt)])
+          simpa [m', update_of_ne hne] using hp
+        have h8 : f8 m ≤ f8 m' + 1 := fLe1 (b, a) fun p he hp => by
+          have hne : (m p, p.1) ≠ (a, b) := fun e => by
+            rcases Prod.mk.inj e with ⟨h1, h2⟩
+            have hm : min b p.2 = a := by simpa [m, mn, h2] using h1
+            exact he (Prod.ext h2 (by
+              rcases min_choice b p.2 with h | h
+              · exact absurd (h.symm.trans hm) (ne_of_gt hlt)
+              · exact h.symm.trans hm))
+          simpa [m', update_of_ne hne] using hp
+        omega
+      · have hgt : b < a := lt_of_le_of_ne (not_lt.1 hlt) (Ne.symm hab)
+        have h7 : f7 m ≤ f7 m' + 1 := fLe1 (a, b) fun p he hp => by simpa [m', update_of_ne he] using hp
+        have h8 : f8 m ≤ f8 m' := fLe fun p hp => by
+          have hne : (m p, p.1) ≠ (a, b) := fun e => not_lt_of_ge (by
+            rcases Prod.mk.inj e with ⟨h1, h2⟩; rw [← h1, ← h2]; exact min_le_left p.1 p.2) hgt
+          simpa [m', update_of_ne hne] using hp
+        omega
+    have hCm : 2 * n ≤ n * failures m' (fun p => m' p.swap) := by
+      simpa [Nat.mul_comm] using Nat.mul_le_mul_left n hC
+    have h78m := Nat.mul_le_mul_left n h78
+    simp only [Nat.mul_add, Nat.mul_one] at h78m; omega
 
-private theorem chain_trap {n : ℕ} (hn : 0 < n)
-    (e : Fin n × Fin n) (y : Fin n) (hy : y ≠ chainMeet e) :
-    latticeScore (chainMeet (n := n)) chainMeet <
-      latticeScore (update chainMeet e y) chainMeet := by
-  let m : Fin n × Fin n → Fin n := chainMeet
-  let g := update m e y
-  let r : Fin n × Fin n → Fin n := Prod.fst
-  let l : Fin n × Fin n → Fin n := fun t => min (g t) t.1
-  let q : Fin n × Fin n → Fin n := fun t => g (m t, t.1)
-  let b := failures m r
-  have hm (t : Fin n × Fin n) : min (m t) t.1 = m t :=
-    min_eq_left (min_le_left _ _)
-  have habs (t : Fin n × Fin n) : m (m t, t.1) = m t := hm t
-  have hcomm : failures m (fun t => m t.swap) = 0 :=
-    failures_zero (fun t => min_comm t.1 t.2)
-  have hidem : failures (fun x => m (x, x)) id = 0 :=
-    failures_zero (fun x => min_self x)
-  have hassoc : assocScore m = 0 :=
-    failures_zero (fun t => min_assoc t.1 t.2.1 t.2.2)
-  have hleft₀ : (fun t : Fin n × Fin n => m (m t, t.1)) = m := funext habs
-  have hbase : latticeScore m m = n * b + n * b := by
-    simp only [latticeScore, Fintype.card_fin, hcomm, hidem, hassoc, hleft₀,
-      Nat.mul_zero, Nat.zero_add]
-    rfl
-  have hnew : n * failures g (fun t => g t.swap) +
-      n ^ 2 * failures (fun x => g (x, x)) id +
-      n * failures l r + n * failures q r ≤ latticeScore g m := by
-    simp only [latticeScore, Fintype.card_fin, hcomm, hidem, hassoc, Nat.mul_zero, Nat.add_zero]
-    change _ ≤ n * failures g (fun t => g t.swap) +
-      n ^ 2 * failures (fun x => g (x, x)) id +
-      assocScore g + n * failures l r + n * failures q r
-    omega
-  have hlt (t : Fin n × Fin n) (ht : m t ≠ r t) : t.2 < t.1 := by
-    by_contra! h
-    exact ht (min_eq_left h)
-  have hleft (t : Fin n × Fin n) (ht : m t ≠ r t) (hne : t ≠ e) : l t ≠ r t := by
-    change min (g t) t.1 ≠ r t
-    rw [show g t = m t from update_of_ne hne y m, hm]
-    exact ht
-  have hright (t : Fin n × Fin n) (ht : m t ≠ r t) (hne : t ≠ e.swap) : q t ≠ r t := by
-    have hne' : (m t, t.1) ≠ e := by
-      rw [show m t = t.2 from min_eq_right (hlt t ht).le]
-      exact fun he => hne (by simpa using congrArg Prod.swap he)
-    change g (m t, t.1) ≠ r t
-    rw [show g (m t, t.1) = m (m t, t.1) from update_of_ne hne' y m, habs]
-    exact ht
-  rw [show latticeScore (chainMeet (n := n)) chainMeet = n * b + n * b from hbase]
-  change _ < latticeScore g m
-  apply lt_of_lt_of_le _ hnew
-  by_cases he : e.1 = e.2
-  · have he' : e = (e.1, e.1) := Prod.ext rfl he.symm
-    have hI : 0 < failures (fun x => g (x, x)) id := by
-      apply failures_pos e.1
-      change g (e.1, e.1) ≠ e.1
-      rw [← he', show g e = y from update_self e y m]
-      exact fun h => hy (h.trans (min_eq_left he.le).symm)
-    have hL : b ≤ failures l r := failures_le fun t ht => hleft t ht <| by
-      intro h
-      have hte := hlt t ht
-      rw [h] at hte
-      exact hte.ne he.symm
-    have hR : b ≤ failures q r := failures_le fun t ht => hright t ht <| by
-      rintro rfl
-      exact (hlt e.swap ht).ne he
-    have hI' : 0 < n ^ 2 * failures (fun x => g (x, x)) id :=
-      Nat.mul_pos (Nat.pow_pos hn) hI
-    have hL' := Nat.mul_le_mul_left n hL
-    have hR' := Nat.mul_le_mul_left n hR
-    omega
-  · have hes : e ≠ e.swap := fun h => he (congrArg Prod.fst h)
-    have hC : 2 ≤ failures g (fun t => g t.swap) := by
-      have hne : g e ≠ g e.swap := by
-        rw [show g e = y from update_self e y m, show g e.swap = m e.swap from
-          update_of_ne (Ne.symm hes) y m, show m e.swap = m e from min_comm _ _]
-        exact hy
-      have hsub : {e, e.swap} ⊆ Finset.univ.filter (fun t => g t ≠ g t.swap) := by
-        intro t ht
-        simp only [Finset.mem_insert, Finset.mem_singleton] at ht
-        rcases ht with rfl | rfl
-        · simp [hne]
-        · simpa using hne.symm
-      simpa [hes, failures] using Finset.card_le_card hsub
-    have hC' := Nat.mul_le_mul_left n hC
-    rw [Nat.mul_comm n 2, Nat.two_mul] at hC'
-    rcases lt_or_gt_of_ne he with ha | ha
-    · have hL : b ≤ failures l r := failures_le fun t ht => hleft t ht <| by
-        intro h
-        have hte := hlt t ht
-        rw [h] at hte
-        exact hte.not_gt ha
-      have hR : b ≤ failures q r + 1 := failures_le_add_one e.swap hright
-      have hL' := Nat.mul_le_mul_left n hL
-      have hR' := Nat.mul_le_mul_left n hR
-      rw [Nat.mul_add, Nat.mul_one] at hR'
-      omega
-    · have hL : b ≤ failures l r + 1 := failures_le_add_one e hleft
-      have hR : b ≤ failures q r := failures_le fun t ht => hright t ht <| by
-        rintro rfl
-        exact (hlt e.swap ht).not_gt ha
-      have hL' := Nat.mul_le_mul_left n hL
-      have hR' := Nat.mul_le_mul_left n hR
-      rw [Nat.mul_add, Nat.mul_one] at hL'
-      omega
+end OMA.P321799
 
-private theorem lattice_counterexample (n : ℕ) (hn : 2 ≤ n) :
-    ∃ m j : Fin n × Fin n → Fin n,
-      0 < latticeScore m j ∧
-      (∀ t y, y ≠ m t → latticeScore m j < latticeScore (update m t y) j) ∧
-      (∀ t y, y ≠ j t → latticeScore m j < latticeScore m (update j t y)) := by
-  have hn' : 0 < n := by omega
-  refine ⟨chainMeet, chainMeet, ?_, chain_trap hn', ?_⟩
-  · let x : Fin n := ⟨1, hn⟩
-    let z : Fin n := ⟨0, hn'⟩
-    have h : 0 < failures (fun t : Fin n × Fin n => chainMeet (chainMeet t, t.1))
-        (fun t => t.1) := by
-      apply failures_pos (x, z)
-      have hzx : z < x := Nat.zero_lt_one
-      change min (min x z) x ≠ x
-      rw [min_eq_right hzx.le, min_eq_left hzx.le]
-      exact hzx.ne
-    unfold latticeScore
-    rw [Fintype.card_fin]
-    exact lt_of_lt_of_le (Nat.mul_pos hn' h) (Nat.le_add_left _ _)
-  · intro t y hy
-    rw [latticeScore_swap chainMeet (update chainMeet t y)]
-    exact chain_trap hn' t y hy
-
-end OMA.S_mo_321799
-
+open Function OMA.S_mo_321799 OMA.P321799 in
 theorem OMA.solution : type_of% @OMA.S_mo_321799.main :=
-  ⟨unary_convergence, semigroup_counterexample, lattice_counterexample⟩
+  ⟨fun _ _ _ I _ d dp wt hw f hm i x => uPart I d dp wt hw f hm i x,
+   ⟨m3, by decide⟩,
+   fun n hn => ⟨mn n, mn n, by
+      unfold latticeScore; dsimp only; rw [Fintype.card_fin]
+      have h1 : 0 < failures (fun t : Fin n × Fin n => mn n (mn n t, t.1)) (fun t => t.1) :=
+        Finset.card_pos.2 ⟨(⟨1, by omega⟩, ⟨0, by omega⟩), by simp [mn]⟩
+      have := Nat.mul_pos (show 0 < n by omega) h1; omega,
+    lStrict n hn, fun t y hy => by
+      have : latticeScore (mn n) (update (mn n) t y) = latticeScore (update (mn n) t y) (mn n) := by
+        unfold latticeScore; dsimp only; omega
+      rw [this]; exact lStrict n hn t y hy⟩⟩
